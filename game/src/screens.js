@@ -2,6 +2,7 @@
 // same canvas so the game is one surface: a top bar for the resource figures,
 // a right log for discoveries, and full-screen panels for title and summary.
 import { PALETTE, VIEW_W, VIEW_H, TUNING, SITES } from './config.js';
+import { CONTRACT_POOL } from './contracts.js';
 import { UPGRADE_TRACKS, TIER_NAMES, nextCost } from './upgrades.js';
 
 function fmtClock(seconds) {
@@ -10,10 +11,22 @@ function fmtClock(seconds) {
 }
 
 // Word-wrap a log line at word boundaries, so long discovery lines wrap
-// instead of being cut mid-word with an ellipsis.
+// instead of being cut mid-word with an ellipsis. A bare number and its
+// unit ("40 Hz.") stay together: the two are joined with a non-breaking
+// space before wrapping, so the unit never strands alone on the next line.
 function wrapText(text, maxChars) {
+  const raw = text.split(' ');
+  const words = [];
+  for (const word of raw) {
+    const prev = words[words.length - 1];
+    if (prev && /^\d+$/.test(prev.replace(/\u00A0/g, '')) && /^[A-Za-z]{1,4}\.?$/.test(word)) {
+      words[words.length - 1] = prev + '\u00A0' + word;
+    } else {
+      words.push(word);
+    }
+  }
   const lines = [''];
-  for (const word of text.split(' ')) {
+  for (const word of words) {
     const cur = lines[lines.length - 1];
     const next = cur ? cur + ' ' + word : word;
     if (next.length <= maxChars) lines[lines.length - 1] = next;
@@ -77,12 +90,15 @@ export function drawHud(ctx, world) {
     ctx.fillText('SOLAR FLARE: OPEN SPACE DRAINS FUEL', VIEW_W / 2, 96);
   }
 
-  // Discovery log, right side. Entries wrap at word boundaries (at most two
-  // lines each) instead of being cut mid-word: a clipped log line reads as a
-  // rendering bug at contact-sheet size, a wrapped one still reads.
+  // Discovery log, right side. It starts at y=240, below the flare banner
+  // and clear of the top bar, so a high planet's name and reward lines
+  // (Kargad in the cover) never sit behind the panel. Entries wrap at word
+  // boundaries (at most two lines each) instead of being cut mid-word: a
+  // clipped log line reads as a rendering bug at contact-sheet size, a
+  // wrapped one still reads.
   const logW = 320;
   const logX = VIEW_W - logW - 16;
-  const logY = 120;
+  const logY = 240;
   const entries = world.log.slice(-5);
   const wrapped = entries.map((e, i) => ({
     lines: wrapText(e.text, 46).slice(0, 2),
@@ -111,7 +127,10 @@ export function drawHud(ctx, world) {
 
   // Contracts panel, under the log: the second decision layer must be
   // visible at a glance, with done/failed/open states reading instantly.
-  // Done contracts read green with a check, failed ones dim with a cross.
+  // Done contracts read green with a check, failed ones dim with a cross
+  // and a struck-through reward (not payable), and every open contract
+  // shows live progress ("1/5", "0/60") so the panel is a live tracker,
+  // not a static to-do list.
   const conY = logY + logH + 12;
   const conH = 34 + world.contracts.length * 22 + 12;
   ctx.fillStyle = PALETTE.panel;
@@ -126,11 +145,36 @@ export function drawHud(ctx, world) {
   ctx.font = '13px system-ui, sans-serif';
   world.contracts.forEach((c, i) => {
     const y = conY + 46 + i * 22;
+    const rewardText = '+' + c.reward + ' CR';
+    const rewardW = ctx.measureText(rewardText).width;
+    const def = CONTRACT_POOL.find((p) => p.id === c.id);
+    const progressText = def ? def.progress(world) : '';
+    const progressW = ctx.measureText(progressText).width;
+    // Trim the objective text so it can never run into the progress and
+    // reward at the right edge (the flare contract's long name collided
+    // with its "0/1" in the cover).
+    let short = (c.done ? '✓ ' : c.failed ? '✗ ' : '· ') + c.short;
+    const avail = logW - 24 - progressW - rewardW - 16;
+    while (short.length > 2 && ctx.measureText(short).width > avail) {
+      short = short.slice(0, -2) + '…';
+    }
     ctx.fillStyle = c.done ? PALETTE.ok : c.failed ? PALETTE.dim : PALETTE.ink;
     ctx.textAlign = 'left';
-    ctx.fillText((c.done ? '✓ ' : c.failed ? '✗ ' : '· ') + c.short, logX + 12, y);
+    ctx.fillText(short, logX + 12, y);
     ctx.textAlign = 'right';
-    ctx.fillText('+' + c.reward + ' CR', logX + logW - 12, y);
+    ctx.fillText(rewardText, logX + logW - 12, y);
+    if (c.failed) {
+      ctx.strokeStyle = PALETTE.dim;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(logX + logW - 12 - rewardW, y - 4);
+      ctx.lineTo(logX + logW - 12, y - 4);
+      ctx.stroke();
+    }
+    if (def) {
+      ctx.fillStyle = c.done ? PALETTE.ok : PALETTE.dim;
+      ctx.fillText(progressText, logX + logW - 12 - rewardW - 10, y);
+    }
   });
 
   // Chart progress, bottom left.
@@ -145,12 +189,14 @@ export function drawHud(ctx, world) {
   ctx.fillText('WASD thrust  |  Click: set nav beacon  |  Hold Space: scan  |  Dock at Lantern Station to bank  |  P pause  |  M mute', 20, VIEW_H - 22);
 
   // Ship loadout, bottom left above the chart count: the persistent
-  // upgrade layer, bought with banked credits between expeditions.
+  // upgrade layer, bought with banked credits between expeditions. It reads
+  // in the same weight as the chart count, not dim grey, so the tracks are
+  // visible at a glance and not lost under the log.
   const u = world.upgrades;
-  ctx.fillStyle = PALETTE.dim;
-  ctx.font = '600 13px system-ui, sans-serif';
+  ctx.fillStyle = PALETTE.ink;
+  ctx.font = '600 14px system-ui, sans-serif';
   ctx.textAlign = 'left';
-  ctx.fillText('SHIP  ENG ' + u.engine + '/3  ·  SCN ' + u.scanner + '/3  ·  TNK ' + u.tank + '/3', 20, VIEW_H - 66);
+  ctx.fillText('SHIP UPGRADES  ENG ' + u.engine + '/3  ·  SCN ' + u.scanner + '/3  ·  TNK ' + u.tank + '/3', 20, VIEW_H - 66);
 
   if (world.docked) {
     ctx.textAlign = 'center';

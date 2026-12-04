@@ -13,6 +13,7 @@ export const CONTRACT_POOL = [
     reward: 150,
     done: (w) => !!w.charted.kargad && !!w.charted.vessa,
     failed: () => false,
+    progress: (w) => ((w.charted.kargad ? 1 : 0) + (w.charted.vessa ? 1 : 0)) + '/2',
   },
   {
     id: 'bank-500',
@@ -20,6 +21,7 @@ export const CONTRACT_POOL = [
     reward: 120,
     done: (w) => w.dockedBanked >= 500,
     failed: () => false,
+    progress: (w) => Math.min(w.dockedBanked, 500) + '/500',
   },
   {
     id: 'choir-first',
@@ -27,6 +29,7 @@ export const CONTRACT_POOL = [
     reward: 200,
     done: (w) => w.firstChartId === 'choir',
     failed: (w) => !!w.firstChartId && w.firstChartId !== 'choir',
+    progress: (w) => (w.firstChartId === 'choir' ? '1/1' : '0/1'),
   },
   {
     id: 'harvest-60',
@@ -34,13 +37,15 @@ export const CONTRACT_POOL = [
     reward: 100,
     done: (w) => w.iceHarvested >= 60,
     failed: () => false,
+    progress: (w) => Math.min(w.iceHarvested, 60) + '/60',
   },
   {
     id: 'flare-shelter',
-    short: 'Ride out a flare in a planet shadow',
+    short: 'Shelter through a flare',
     reward: 120,
     done: (w) => w.flareSheltered,
     failed: () => false,
+    progress: (w) => (w.flareSheltered ? '1/1' : '0/1'),
   },
   {
     id: 'chart-5',
@@ -48,6 +53,7 @@ export const CONTRACT_POOL = [
     reward: 180,
     done: (w) => Object.keys(w.charted).length >= 5,
     failed: () => false,
+    progress: (w) => Math.min(Object.keys(w.charted).length, 5) + '/5',
   },
 ];
 

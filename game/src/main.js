@@ -103,7 +103,10 @@ function frame(now) {
   drawWorld(ctx, world);
   if (world.phase === 'play') drawHud(ctx, world);
   else if (world.phase === 'title') drawTitle(ctx, world);
-  else if (world.phase === 'end') { drawHud(ctx, world); drawEnd(ctx, world); }
+  // End phase: the summary screen alone, no HUD behind it — drawing the
+  // HUD under drawEnd's 0.72-alpha overlay washes it out and lets ghost
+  // text (site labels, the top bar) bleed through the summary.
+  else if (world.phase === 'end') { drawEnd(ctx, world); }
 
   clearEdgeFlags(input);
   if (firstPaint) {

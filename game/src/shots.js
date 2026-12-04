@@ -3,7 +3,6 @@
 // paint is the screenshot: nothing here is drawn by hand, it is all the game.
 import { createWorld, startExpedition, stepWorld, logLine } from './world.js';
 import { createInput } from './input.js';
-import { applyUpgrades } from './upgrades.js';
 import { SITES, STATION } from './config.js';
 
 function simToSite(world, input, site, maxSteps) {
@@ -47,31 +46,30 @@ export function stageShot(world, input) {
 
   if (shot === 'play') {
     startExpedition(world);
-    // Mid-campaign loadout: one expedition's earnings already bought engine
-    // and scanner tier 1, so the cover shows the persistent upgrade layer
-    // (SHIP line) and the contracts panel together with the route.
-    world.upgrades = { engine: 1, scanner: 1, tank: 0 };
-    applyUpgrades(world);
     const thessaly = SITES.find((s) => s.id === 'thessaly');
     simToSite(world, input, thessaly, 60 * 20);
     // Restage the cover mid-route: fly to a waypoint between Thessaly and
     // Kargad so three worlds (Thessaly, Ivo, Kargad) sit inside the 1280x720
-    // view at once (cold review fix #1). The ship arrives with velocity
-    // toward Kargad, so the trail still reads as a flown route.
-    const waypoint = { x: 1100, y: 666 };
+    // view at once (cold review fix #1). The waypoint sits at y=620, not
+    // 666: with the camera at y=260, Kargad's disc top (screen 68) clears
+    // the 64px top bar and its label lines (192/210) sit above the
+    // discovery-log panel (now at y=240), instead of behind it.
+    const waypoint = { x: 1100, y: 620 };
     input.beacon = { x: waypoint.x, y: waypoint.y };
     for (let i = 0; i < 60 * 8; i++) {
       stepWorld(world, input, 1 / 60);
       if (Math.hypot(world.ship.x - waypoint.x, world.ship.y - waypoint.y) < 40) break;
       if (world.phase !== 'play') break;
     }
-    // Snap to the exact framing point: the camera must sit in the narrow
-    // window that holds Kargad's atmosphere top and Ivo's reward line both
-    // inside the frame. The trail is extended to the snapped position so
-    // the flown route stays continuous.
+    // Snap to the exact framing point: the camera must sit in the window
+    // that holds Kargad's atmosphere top clear of the top bar and its label
+    // clear of the log panel, while Ivo's disc stays in frame (its label
+    // clamps above the disc when the below position would run off the
+    // bottom). The trail is extended to the snapped position so the flown
+    // route stays continuous.
     world.ship.x = 1100;
-    world.ship.y = 666;
-    world.trail.push({ x: 1100, y: 666 });
+    world.ship.y = 620;
+    world.trail.push({ x: 1100, y: 620 });
     // Point the beacon at Kargad (the next destination) and raise the flare
     // warning so the banner forces the choice in the cover frame.
     const kargad = SITES.find((s) => s.id === 'kargad');
@@ -93,6 +91,9 @@ export function stageShot(world, input) {
     world.scanProgress = 0.62;
     world.fuel = 71;
     world.unbanked = 280;
+    // Clock: two worlds charted takes minutes of the 360s window, so the
+    // staged clock reads 5:10, not a fresh 6:00 (cold review fix #3).
+    world.clock = 310;
     // The log says Thessaly was charted, so the world state must agree or the
     // HUD counter (WORLDS CHARTED 0/7) contradicts the log in the shot.
     world.charted.thessaly = true;
@@ -114,38 +115,39 @@ export function stageShot(world, input) {
 
   if (shot === 'end') {
     startExpedition(world);
-    // Mid-campaign loadout for the summary shop: engine Mk I and tank Mk I
-    // owned, 850 banked, so the shop shows affordable next tiers (engine
-    // Mk II 400, scanner Mk I 200, tank Mk II 300) instead of greyed rows.
-    world.upgrades = { engine: 1, scanner: 0, tank: 1 };
-    applyUpgrades(world);
-    // HUD and summary must agree (cold review fix #2): banked total 850,
-    // nothing unbanked, matching endStats below (270 banked this run: 120
-    // charting + 150 contract bonus). One contract completed this run
-    // (Chart Kargad + Vessa — both are charted), two failed.
-    world.banked = 850;
+    // One canonical Expedition 1 across all four shots: fresh ship (0/0/0),
+    // the true seeded contract deal, and numbers that reconcile (cold review
+    // fixes #2 and #4). Five worlds charted pay 120+140+180+160+220 = 820
+    // CR; the Chart-5 contract pays +180, so 1,000 CR banked this run and
+    // 1,000 total — nothing pre-banked on Expedition 1. The other two
+    // contracts of the deal failed (no ice harvested, no flare sheltered).
+    // The shop therefore shows all three tier-1 buys affordable at 1,000.
+    world.banked = 1000;
     world.unbanked = 0;
     world.charted = { thessaly: true, ivo: true, kargad: true, vessa: true, merrow: true };
     world.discoveries = 5;
     world.contracts = [
-      { id: 'pair-kargad-vessa', short: 'Chart Kargad + Vessa', reward: 150, done: true, failed: false },
-      { id: 'bank-500', short: 'Bank 500 CR this expedition', reward: 120, done: false, failed: true },
-      { id: 'choir-first', short: 'Scan The Choir first', reward: 200, done: false, failed: true },
+      { id: 'chart-5', short: 'Chart 5 worlds in one expedition', reward: 180, done: true, failed: false },
+      { id: 'harvest-60', short: 'Harvest 60 ice from comets', reward: 100, done: false, failed: true },
+      { id: 'flare-shelter', short: 'Shelter through a flare', reward: 120, done: false, failed: true },
     ];
     world.contractsDoneThisRun = 1;
-    world.contractBonusThisRun = 150;
+    world.contractBonusThisRun = 180;
+    // Clock: "Night fell over the Verge" requires 0:00, not 6:00.
+    world.clock = 0;
+    world.fuel = world.fuelMax;
     logLine(world, 'Merrow Deep charted. +220 credits unbanked.');
     logLine(world, 'Merrow Deep: storm bands hide a calm eye the size of a sea.');
-    logLine(world, 'Contract complete: Chart Kargad + Vessa. +150 CR.');
+    logLine(world, 'Contract complete: Chart 5 worlds in one expedition. +180 CR.');
     world.phase = 'end';
     world.endStats = {
       reason: 'Night fell over the Verge.',
-      bankedThisRun: 270,
-      bankedTotal: 850,
+      bankedThisRun: 1000,
+      bankedTotal: 1000,
       worldsCharted: 5,
       discoveries: 5,
       contractsDone: 1,
-      contractBonus: 150,
+      contractBonus: 180,
       expedition: 1,
     };
     return true;

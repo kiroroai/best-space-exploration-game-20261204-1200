@@ -188,18 +188,37 @@ export function drawWorld(ctx, world) {
       ctx.lineWidth = 2;
       ctx.stroke();
     }
+    // Site labels: name + reward (or CHARTED) under the disc. Two clamps
+    // keep them readable: if the lines would run off the bottom of the
+    // frame they go above the disc instead (Ivo in the cover), and the text
+    // x is clamped into the viewport so a site at the frame edge keeps a
+    // readable label instead of a clipped sliver. A site gets no label
+    // unless its disc centre is horizontally in frame: clamping an
+    // off-frame site's label into the frame lands it on top of another
+    // planet (The Choir's label on Kargad's disc in the cover) or ghosting
+    // through the semi-transparent log panel (The Choir's "+260 CR" in the
+    // scan shot). The label is drawn at world coords, so the clamp is
+    // computed in screen space and shifted back by the camera.
+    const sx = s.x - cam.x;
+    const sy = s.y - cam.y;
+    const overlaps = sx >= 0 && sx <= VIEW_W && sy + s.radius > 0 && sy - s.radius < VIEW_H;
+    if (!overlaps) continue;
+    const labelX = Math.max(140, Math.min(VIEW_W - 140, sx)) + cam.x;
+    const belowFits = sy + s.radius + 38 <= VIEW_H - 6;
+    const nameY = belowFits ? s.y + s.radius + 20 : s.y - s.radius - 38;
+    const subY = belowFits ? s.y + s.radius + 38 : s.y - s.radius - 20;
     ctx.fillStyle = PALETTE.ink;
     ctx.font = '600 15px system-ui, sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText(s.name.toUpperCase(), s.x, s.y + s.radius + 20);
+    ctx.fillText(s.name.toUpperCase(), labelX, nameY);
     if (charted) {
       ctx.fillStyle = PALETTE.ok;
       ctx.font = '600 13px system-ui, sans-serif';
-      ctx.fillText('CHARTED', s.x, s.y + s.radius + 38);
+      ctx.fillText('CHARTED', labelX, subY);
     } else {
       ctx.fillStyle = PALETTE.star;
       ctx.font = '600 13px system-ui, sans-serif';
-      ctx.fillText('+' + s.reward + ' CR', s.x, s.y + s.radius + 38);
+      ctx.fillText('+' + s.reward + ' CR', labelX, subY);
     }
   }
 
