@@ -98,4 +98,4 @@ export const SITES = [
 ];
 
 export const COMET_FIELD = { x: 1720, y: 1120, radius: 260 };
-export const ASTEROID_BELT = { x: 1200, y: 750, radius: 520, width: 90 };
+export const ASTEROID_BELT = { x: 1200, y: 750, radius: 520, width: 45 };

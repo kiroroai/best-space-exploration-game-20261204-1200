@@ -94,7 +94,6 @@ export function startExpedition(world) {
   world.flareIncoming = false;
   world.log = [];
   logLine(world, 'Expedition ' + world.expedition + ': launch from Lantern Station. Chart the Verge.');
-  logLine(world, 'Rule: scan every world, bank at the station, make it home before dark.');
 }
 
 function dist(ax, ay, bx, by) {

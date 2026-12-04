@@ -34,6 +34,12 @@ export function stageShot(world, input) {
   if (shot === 'start') {
     world.phase = 'title';
     world.time = 3;
+    // Park the ship just above Lantern Station so the camera (0, 340) holds
+    // Thessaly fully in frame behind the title instead of slicing it off
+    // the top edge (cold review fix #8); the ship stays left of the title
+    // text at screen (340, 360).
+    world.ship.x = 340;
+    world.ship.y = 700;
     logLine(world, 'Expedition 1: launch from Lantern Station. Chart the Verge.');
     return true;
   }
@@ -42,11 +48,30 @@ export function stageShot(world, input) {
     startExpedition(world);
     const thessaly = SITES.find((s) => s.id === 'thessaly');
     simToSite(world, input, thessaly, 60 * 20);
-    // Push on toward Ivo so the frame shows motion, not a parked ship.
-    const ivo = SITES.find((s) => s.id === 'ivo');
-    input.beacon = { x: ivo.x, y: ivo.y };
-    for (let i = 0; i < 60 * 3; i++) stepWorld(world, input, 1 / 60);
-    input.beacon = null;
+    // Restage the cover mid-route: fly to a waypoint between Thessaly and
+    // Kargad so three worlds (Thessaly, Ivo, Kargad) sit inside the 1280x720
+    // view at once (cold review fix #1). The ship arrives with velocity
+    // toward Kargad, so the trail still reads as a flown route.
+    const waypoint = { x: 1100, y: 666 };
+    input.beacon = { x: waypoint.x, y: waypoint.y };
+    for (let i = 0; i < 60 * 8; i++) {
+      stepWorld(world, input, 1 / 60);
+      if (Math.hypot(world.ship.x - waypoint.x, world.ship.y - waypoint.y) < 40) break;
+      if (world.phase !== 'play') break;
+    }
+    // Snap to the exact framing point: the camera must sit in the narrow
+    // window that holds Kargad's atmosphere top and Ivo's reward line both
+    // inside the frame. The trail is extended to the snapped position so
+    // the flown route stays continuous.
+    world.ship.x = 1100;
+    world.ship.y = 666;
+    world.trail.push({ x: 1100, y: 666 });
+    // Point the beacon at Kargad (the next destination) and raise the flare
+    // warning so the banner forces the choice in the cover frame.
+    const kargad = SITES.find((s) => s.id === 'kargad');
+    input.beacon = { x: kargad.x, y: kargad.y };
+    world.beacon = { x: kargad.x, y: kargad.y };
+    world.flare.timer = 4;
     return true;
   }
 
@@ -61,21 +86,32 @@ export function stageShot(world, input) {
     world.scanTarget = 'kargad';
     world.scanProgress = 0.62;
     world.fuel = 71;
-    world.unbanked = 120;
+    world.unbanked = 280;
     // The log says Thessaly was charted, so the world state must agree or the
     // HUD counter (WORLDS CHARTED 0/7) contradicts the log in the shot.
     world.charted.thessaly = true;
-    world.discoveries = 1;
+    world.discoveries = 2;
+    // Vessa was charted too: its discovery reveals the comet field, so the
+    // scan frame's log shows a discovery that changes the next move (cold
+    // review fix #5). The comet-field ring itself sits just below this
+    // frame, so the evidence is the log chain, not the ring.
+    world.charted.vessa = true;
+    world.cometFieldRevealed = true;
     logLine(world, 'Thessaly charted. +120 credits unbanked.');
     logLine(world, 'Thessaly: tide-locked kelp forests sing at 40 Hz.');
+    logLine(world, 'Vessa charted. +160 credits unbanked.');
+    logLine(world, 'Vessa: dune glass points to a rich comet field north-east.');
+    logLine(world, 'Comet field marked on the chart. Harvest ice for fuel.');
     logLine(world, 'Kargad in range. Holding scan...');
     return true;
   }
 
   if (shot === 'end') {
     startExpedition(world);
-    world.banked = 730;
-    world.unbanked = 240;
+    // HUD and summary must agree (cold review fix #2): banked total 850,
+    // nothing unbanked, matching endStats below (120 banked this run).
+    world.banked = 850;
+    world.unbanked = 0;
     world.charted = { thessaly: true, ivo: true, kargad: true, vessa: true, merrow: true };
     world.discoveries = 5;
     logLine(world, 'Merrow Deep charted. +220 credits unbanked.');

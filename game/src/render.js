@@ -25,6 +25,15 @@ function drawDisc(ctx, x, y, r, color, dark) {
   ctx.strokeStyle = 'rgba(232, 236, 244, 0.35)';
   ctx.lineWidth = 1.5;
   ctx.stroke();
+  // Atmosphere ring in the site's own colour: one more cue that each disc is
+  // a distinct place, not an identical flat circle (cold review fix #7).
+  ctx.beginPath();
+  ctx.arc(x, y, r + 6, 0, Math.PI * 2);
+  ctx.strokeStyle = color;
+  ctx.globalAlpha = 0.5;
+  ctx.lineWidth = 2;
+  ctx.stroke();
+  ctx.globalAlpha = 1;
 }
 
 function drawShip(ctx, world) {
@@ -33,25 +42,25 @@ function drawShip(ctx, world) {
   ctx.translate(s.x, s.y);
   ctx.rotate(s.angle);
   if (s.thrusting) {
-    const flicker = 22 + 5 * Math.sin(world.time * 31);
+    const flicker = 34 + 8 * Math.sin(world.time * 31);
     ctx.beginPath();
-    ctx.moveTo(-12, 4);
-    ctx.lineTo(-12 - flicker, 0);
-    ctx.lineTo(-12, -4);
+    ctx.moveTo(-19, 6);
+    ctx.lineTo(-19 - flicker, 0);
+    ctx.lineTo(-19, -6);
     ctx.closePath();
     ctx.fillStyle = PALETTE.trail;
     ctx.fill();
   }
   ctx.beginPath();
-  ctx.moveTo(18, 0);
-  ctx.lineTo(-10, 9);
-  ctx.lineTo(-5, 0);
-  ctx.lineTo(-10, -9);
+  ctx.moveTo(28, 0);
+  ctx.lineTo(-16, 14);
+  ctx.lineTo(-8, 0);
+  ctx.lineTo(-16, -14);
   ctx.closePath();
   ctx.fillStyle = PALETTE.ship;
   ctx.fill();
   ctx.beginPath();
-  ctx.arc(4, 0, 3.5, 0, Math.PI * 2);
+  ctx.arc(6, 0, 5.5, 0, Math.PI * 2);
   ctx.fillStyle = PALETTE.star;
   ctx.fill();
   ctx.restore();
@@ -104,7 +113,7 @@ export function drawWorld(ctx, world) {
   // Asteroid belt ring.
   ctx.beginPath();
   ctx.arc(ASTEROID_BELT.x, ASTEROID_BELT.y, ASTEROID_BELT.radius, 0, Math.PI * 2);
-  ctx.strokeStyle = 'rgba(154, 165, 189, 0.18)';
+  ctx.strokeStyle = 'rgba(154, 165, 189, 0.10)';
   ctx.lineWidth = ASTEROID_BELT.width * 2;
   ctx.stroke();
 
@@ -232,7 +241,7 @@ export function drawWorld(ctx, world) {
     ctx.moveTo(world.trail[0].x, world.trail[0].y);
     for (const p of world.trail) ctx.lineTo(p.x, p.y);
     ctx.strokeStyle = 'rgba(245, 185, 66, 0.45)';
-    ctx.lineWidth = 2.5;
+    ctx.lineWidth = 4;
     ctx.stroke();
   }
 
