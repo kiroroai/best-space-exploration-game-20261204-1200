@@ -1,22 +1,33 @@
 // FARLIGHT SURVEY world state and stepping. Pure logic, no DOM, so node can
 // import it for play-tests. All randomness comes from the seeded RNG.
-import { TUNING, SITES, STATION, COMET_FIELD, ASTEROID_BELT, WORLD_W, WORLD_H } from './config.js';
+import { TUNING, SITES, STATION, COMET_FIELD, ASTEROID_BELT, WORLD_W, WORLD_H, SECTOR_BOUNDARY, REACH_BELT, REACH_COMET_FIELD } from './config.js';
 import { makeRng, range } from './random.js';
 import { dealContracts, checkContracts, failOpenContracts } from './contracts.js';
 import { applyUpgrades } from './upgrades.js';
+import { tryJump } from './gates.js';
 
 export function createWorld(seed) {
   const rng = makeRng(seed);
+  // Stars: 260 in the Verge (x 0–2400, the exact v2 draws) then 260 in
+  // Hollow Reach, so the Verge sky is unchanged and the Reach is as dense.
   const stars = [];
   for (let i = 0; i < 260; i++) {
-    stars.push({ x: rng() * WORLD_W, y: rng() * WORLD_H, r: range(rng, 0.6, 2.2), tw: range(rng, 0, Math.PI * 2) });
+    stars.push({ x: rng() * SECTOR_BOUNDARY, y: rng() * WORLD_H, r: range(rng, 0.6, 2.2), tw: range(rng, 0, Math.PI * 2) });
+  }
+  for (let i = 0; i < 260; i++) {
+    stars.push({ x: SECTOR_BOUNDARY + rng() * SECTOR_BOUNDARY, y: rng() * WORLD_H, r: range(rng, 0.6, 2.2), tw: range(rng, 0, Math.PI * 2) });
   }
   const wisps = [];
   for (let i = 0; i < 9; i++) {
-    wisps.push({ x: rng() * WORLD_W, y: rng() * WORLD_H, r: range(rng, 180, 420), teal: rng() > 0.4 });
+    wisps.push({ x: rng() * SECTOR_BOUNDARY, y: rng() * WORLD_H, r: range(rng, 180, 420), teal: rng() > 0.4 });
   }
+  for (let i = 0; i < 9; i++) {
+    wisps.push({ x: SECTOR_BOUNDARY + rng() * SECTOR_BOUNDARY, y: rng() * WORLD_H, r: range(rng, 180, 420), teal: rng() > 0.4 });
+  }
+  // Asteroids: 13 in the Verge belt (the v2 first-13 draws) then 13 in the
+  // Reach belt, same annulus shape around the Reach star.
   const asteroids = [];
-  for (let i = 0; i < 26; i++) {
+  for (let i = 0; i < 13; i++) {
     const a = rng() * Math.PI * 2;
     const rr = ASTEROID_BELT.radius + range(rng, -ASTEROID_BELT.width, ASTEROID_BELT.width);
     asteroids.push({
@@ -27,6 +38,19 @@ export function createWorld(seed) {
       rot: rng() * Math.PI * 2, vr: range(rng, -0.4, 0.4),
     });
   }
+  for (let i = 0; i < 13; i++) {
+    const a = rng() * Math.PI * 2;
+    const rr = REACH_BELT.radius + range(rng, -REACH_BELT.width, REACH_BELT.width);
+    asteroids.push({
+      x: REACH_BELT.x + Math.cos(a) * rr,
+      y: REACH_BELT.y + Math.sin(a) * rr,
+      r: range(rng, 7, 18),
+      vx: range(rng, -9, 9), vy: range(rng, -9, 9),
+      rot: rng() * Math.PI * 2, vr: range(rng, -0.4, 0.4),
+    });
+  }
+  // Comets: 7 in the Verge field (the v2 draws) then 5 in the Reach field.
+  // Each comet carries its home field (cx, cy, cr) so it bounces inside it.
   const comets = [];
   for (let i = 0; i < 7; i++) {
     const a = rng() * Math.PI * 2;
@@ -34,6 +58,19 @@ export function createWorld(seed) {
     comets.push({
       x: COMET_FIELD.x + Math.cos(a) * rr,
       y: COMET_FIELD.y + Math.sin(a) * rr,
+      cx: COMET_FIELD.x, cy: COMET_FIELD.y, cr: COMET_FIELD.radius,
+      r: range(rng, 6, 10),
+      vx: range(rng, -14, 14), vy: range(rng, -14, 14),
+      alive: true,
+    });
+  }
+  for (let i = 0; i < 5; i++) {
+    const a = rng() * Math.PI * 2;
+    const rr = range(rng, 40, REACH_COMET_FIELD.radius);
+    comets.push({
+      x: REACH_COMET_FIELD.x + Math.cos(a) * rr,
+      y: REACH_COMET_FIELD.y + Math.sin(a) * rr,
+      cx: REACH_COMET_FIELD.x, cy: REACH_COMET_FIELD.y, cr: REACH_COMET_FIELD.radius,
       r: range(rng, 6, 10),
       vx: range(rng, -14, 14), vy: range(rng, -14, 14),
       alive: true,
@@ -59,9 +96,16 @@ export function createWorld(seed) {
     flare: { timer: TUNING.flarePeriod, state: 'calm', t: 0 }, // calm | warn | flare
     flareWarned: false,
     cometFieldRevealed: false,
+    reachCometFieldRevealed: false,
     currentLane: false,
     flareIncoming: false,
     invuln: 0,
+    // v3: jump-gate state. jumps counts sector crossings this expedition;
+    // mawLane halves the cost of the jump home once The Maw is charted.
+    jumps: 0,
+    mawLane: false,
+    jumpCooldown: 0,
+    jumpDeniedShown: false,
     trail: [],
     stars, wisps, asteroids, comets,
     events: [], // {kind} consumed by main.js for sound
@@ -111,8 +155,13 @@ export function startExpedition(world) {
   world.flare = { timer: TUNING.flarePeriod, state: 'calm', t: 0 };
   world.flareWarned = false;
   world.cometFieldRevealed = false;
+  world.reachCometFieldRevealed = false;
   world.currentLane = false;
   world.flareIncoming = false;
+  world.jumps = 0;
+  world.mawLane = false;
+  world.jumpCooldown = 0;
+  world.jumpDeniedShown = false;
   world.log = [];
   // Fresh contracts for this expedition; the per-run trackers reset with them.
   world.contracts = dealContracts(world);
@@ -122,7 +171,7 @@ export function startExpedition(world) {
   world.iceHarvested = 0;
   world.firstChartId = null;
   world.flareSheltered = false;
-  logLine(world, 'Expedition ' + world.expedition + ': launch from Lantern Station. Chart the Verge.');
+  logLine(world, 'Expedition ' + world.expedition + ': launch from Lantern Station. Chart the Verge and Hollow Reach.');
   logLine(world, 'Lantern Station posted 3 contracts.');
 }
 
@@ -156,6 +205,20 @@ function applyDiscovery(world, site) {
     world.flare.timer = Math.min(world.flare.timer, 12);
     logLine(world, 'Kargad warns: a flare is coming. Shelter in a planet shadow.');
   }
+  // v3: Reach discoveries. Sable reveals the second comet field; the
+  // Halcyon wreck still holds fuel; The Maw opens a cheap lane home.
+  if (site.id === 'sable') {
+    world.reachCometFieldRevealed = true;
+    logLine(world, 'Second comet field marked on the chart. Harvest ice for fuel.');
+  }
+  if (site.id === 'halcyon') {
+    world.fuel = Math.min(world.fuelMax, world.fuel + 25);
+    logLine(world, 'Salvaged 25 fuel from the Halcyon.');
+  }
+  if (site.id === 'maw') {
+    world.mawLane = true;
+    logLine(world, 'Maw lane open: the jump home now costs 12 fuel.');
+  }
 }
 
 function sheltered(world) {
@@ -174,14 +237,21 @@ function endExpedition(world, reason) {
   if (TUNING.nightHalve && !world.docked) kept = Math.floor(world.unbanked / 2);
   world.banked += kept;
   const chartedCount = Object.keys(world.charted).length;
+  // Per-sector counts (cold review fix #8): the summary splits the chart
+  // total by system so the second system is proven used, not just counted.
+  const sectorCount = (sector) =>
+    Object.keys(world.charted).filter((id) => SITES.find((s) => s.id === id)?.sector === sector).length;
   world.endStats = {
     reason,
     bankedThisRun: kept,
     bankedTotal: world.banked,
     worldsCharted: chartedCount,
+    worldsVerge: sectorCount('verge'),
+    worldsReach: sectorCount('reach'),
     discoveries: world.discoveries,
     contractsDone: world.contractsDoneThisRun,
     contractBonus: world.contractBonusThisRun,
+    jumps: world.jumps,
     expedition: world.expedition,
   };
   world.unbanked = 0;
@@ -219,6 +289,7 @@ export function stepWorld(world, input, dt) {
   const ship = world.ship;
   ship.thrusting = false;
   if (world.invuln > 0) world.invuln -= dt;
+  if (world.jumpCooldown > 0) world.jumpCooldown -= dt;
 
   // Flare cycle.
   const fl = world.flare;
@@ -288,6 +359,11 @@ export function stepWorld(world, input, dt) {
   world.trail.push({ x: ship.x, y: ship.y });
   if (world.trail.length > 42) world.trail.shift();
 
+  // Jump gate (v3): proximity to a gate, off cooldown, fuel >= cost.
+  // A jump re-places the ship past the other gate; the autopilot beacon
+  // survives unless it aimed at the gate itself (see gates.js).
+  tryJump(world, input);
+
   // Asteroids drift and hit.
   for (const a of world.asteroids) {
     a.x += a.vx * dt;
@@ -307,14 +383,14 @@ export function stepWorld(world, input, dt) {
     }
   }
 
-  // Comets: harvest ice for fuel.
+  // Comets: harvest ice for fuel. Each comet bounces inside its home field.
   for (const c of world.comets) {
     c.x += c.vx * dt;
     c.y += c.vy * dt;
-    if (c.x < COMET_FIELD.x - COMET_FIELD.radius - 40) c.vx = Math.abs(c.vx);
-    if (c.x > COMET_FIELD.x + COMET_FIELD.radius + 40) c.vx = -Math.abs(c.vx);
-    if (c.y < COMET_FIELD.y - COMET_FIELD.radius - 40) c.vy = Math.abs(c.vy);
-    if (c.y > COMET_FIELD.y + COMET_FIELD.radius + 40) c.vy = -Math.abs(c.vy);
+    if (c.x < c.cx - c.cr - 40) c.vx = Math.abs(c.vx);
+    if (c.x > c.cx + c.cr + 40) c.vx = -Math.abs(c.vx);
+    if (c.y < c.cy - c.cr - 40) c.vy = Math.abs(c.vy);
+    if (c.y > c.cy + c.cr + 40) c.vy = -Math.abs(c.vy);
     if (c.alive && dist(ship.x, ship.y, c.x, c.y) < c.r + 14) {
       c.alive = false;
       world.fuel = Math.min(world.fuelMax, world.fuel + TUNING.cometFuel);

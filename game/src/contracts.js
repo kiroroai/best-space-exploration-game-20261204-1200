@@ -4,7 +4,15 @@
 // whatever is still open when the expedition ends is failed, so a contract
 // is a bet on what this run can do, not a grind across runs. The deal is
 // seeded (seed + expedition), so a staged scene always shows the same three.
+// v3: the pool grew from 6 to 10 with cross-sector bets — charting Hollow
+// Reach, banking big, jumping twice, or making a Reach world the first
+// chart of the run.
 import { makeRng } from './random.js';
+import { SITES } from './config.js';
+
+const siteById = (id) => SITES.find((s) => s.id === id);
+const reachCharted = (w) =>
+  Object.keys(w.charted).filter((id) => siteById(id)?.sector === 'reach').length;
 
 export const CONTRACT_POOL = [
   {
@@ -49,11 +57,44 @@ export const CONTRACT_POOL = [
   },
   {
     id: 'chart-5',
-    short: 'Chart 5 worlds in one expedition',
+    short: 'Chart 5 worlds',
     reward: 180,
     done: (w) => Object.keys(w.charted).length >= 5,
     failed: () => false,
     progress: (w) => Math.min(Object.keys(w.charted).length, 5) + '/5',
+  },
+  // --- Hollow Reach bets (v3) ---
+  {
+    id: 'reach-2',
+    short: 'Chart 2 Reach worlds',
+    reward: 220,
+    done: (w) => reachCharted(w) >= 2,
+    failed: () => false,
+    progress: (w) => Math.min(reachCharted(w), 2) + '/2',
+  },
+  {
+    id: 'bank-800',
+    short: 'Bank 800 CR this expedition',
+    reward: 200,
+    done: (w) => w.dockedBanked >= 800,
+    failed: () => false,
+    progress: (w) => Math.min(w.dockedBanked, 800) + '/800',
+  },
+  {
+    id: 'jump-twice',
+    short: 'Jump between sectors twice',
+    reward: 150,
+    done: (w) => (w.jumps || 0) >= 2,
+    failed: () => false,
+    progress: (w) => Math.min(w.jumps || 0, 2) + '/2',
+  },
+  {
+    id: 'reach-first',
+    short: 'Chart a Reach world first',
+    reward: 220,
+    done: (w) => siteById(w.firstChartId)?.sector === 'reach',
+    failed: (w) => !!w.firstChartId && siteById(w.firstChartId)?.sector !== 'reach',
+    progress: (w) => (siteById(w.firstChartId)?.sector === 'reach' ? '1/1' : '0/1'),
   },
 ];
 

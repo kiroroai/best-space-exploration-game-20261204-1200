@@ -53,6 +53,7 @@ export function playDockChime(audio) {
 export function playFlareAlarm(audio) { blip(audio, 220, 0.5, 'sawtooth', 0.08, 160); }
 export function playHitThud(audio) { blip(audio, 90, 0.25, 'square', 0.16, 55); }
 export function playHarvest(audio) { blip(audio, 440, 0.15, 'sine', 0.1, 660); }
+export function playJump(audio) { blip(audio, 300, 0.4, 'sine', 0.12, 1200); }
 export function playClick(audio) { blip(audio, 1200, 0.06, 'sine', 0.08); }
 
 export function startThrustHum(audio) {

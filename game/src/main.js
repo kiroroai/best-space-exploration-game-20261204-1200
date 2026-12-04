@@ -10,7 +10,7 @@ import { stageShot } from './shots.js';
 import { buyUpgrade } from './upgrades.js';
 import {
   createAudio, setMuted, playScanPing, playChartChime, playContractChime, playDockChime,
-  playFlareAlarm, playHitThud, playHarvest, playClick, startThrustHum, stopThrustHum,
+  playFlareAlarm, playHitThud, playHarvest, playJump, playClick, startThrustHum, stopThrustHum,
 } from './audio.js';
 
 const canvas = document.getElementById('game');
@@ -37,6 +37,7 @@ function consumeEvents() {
     else if (e.kind === 'flareWarn' || e.kind === 'flareStart') playFlareAlarm(audio);
     else if (e.kind === 'hit') playHitThud(audio);
     else if (e.kind === 'harvest') playHarvest(audio);
+    else if (e.kind === 'jump') playJump(audio);
   }
   world.events.length = 0;
 }

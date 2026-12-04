@@ -3,7 +3,7 @@
 // paint is the screenshot: nothing here is drawn by hand, it is all the game.
 import { createWorld, startExpedition, stepWorld, logLine } from './world.js';
 import { createInput } from './input.js';
-import { SITES, STATION } from './config.js';
+import { SITES, STATION, TUNING } from './config.js';
 
 function simToSite(world, input, site, maxSteps) {
   input.beacon = { x: site.x, y: site.y };
@@ -48,34 +48,35 @@ export function stageShot(world, input) {
     startExpedition(world);
     const thessaly = SITES.find((s) => s.id === 'thessaly');
     simToSite(world, input, thessaly, 60 * 20);
-    // Restage the cover mid-route: fly to a waypoint between Thessaly and
-    // Kargad so three worlds (Thessaly, Ivo, Kargad) sit inside the 1280x720
-    // view at once (cold review fix #1). The waypoint sits at y=620, not
-    // 666: with the camera at y=260, Kargad's disc top (screen 68) clears
-    // the 64px top bar and its label lines (192/210) sit above the
-    // discovery-log panel (now at y=240), instead of behind it.
-    const waypoint = { x: 1100, y: 620 };
-    input.beacon = { x: waypoint.x, y: waypoint.y };
-    for (let i = 0; i < 60 * 8; i++) {
-      stepWorld(world, input, 1 / 60);
-      if (Math.hypot(world.ship.x - waypoint.x, world.ship.y - waypoint.y) < 40) break;
-      if (world.phase !== 'play') break;
-    }
-    // Snap to the exact framing point: the camera must sit in the window
-    // that holds Kargad's atmosphere top clear of the top bar and its label
-    // clear of the log panel, while Ivo's disc stays in frame (its label
-    // clamps above the disc when the below position would run off the
-    // bottom). The trail is extended to the snapped position so the flown
-    // route stays continuous.
-    world.ship.x = 1100;
-    world.ship.y = 620;
-    world.trail.push({ x: 1100, y: 620 });
-    // Point the beacon at Kargad (the next destination) and raise the flare
-    // warning so the banner forces the choice in the cover frame.
-    const kargad = SITES.find((s) => s.id === 'kargad');
-    input.beacon = { x: kargad.x, y: kargad.y };
-    world.beacon = { x: kargad.x, y: kargad.y };
+    // Restage the cover as a jump crossing (v3): the ship has just come
+    // through gate B into Hollow Reach and is flying for Sable. The jump
+    // cost is real — 25 fuel off whatever the Thessaly flight left — and
+    // the trail is rebuilt as a short wake back to the gate, not the long
+    // Verge route. Frame (camera 2110, 340): gate A at screen (170, 410),
+    // gate B at (410, 410), the ship centre (640, 360) with its trail
+    // back to the gate, Sable's disc at (790, 210) clear of the log panel
+    // and below the flare banner. The ship sits at x=2750, not 2700:
+    // at 2700 Sable's disc top (screen 62) ran under the flare banner
+    // and The Choir's label clipped under the top bar; at 2750 the
+    // camera clears The Choir off the left edge and Sable's disc top
+    // (122) clears the banner (bottom ~105). Ember's label floats at the
+    // bottom-right corner for its mostly-off-frame disc — legible, in
+    // empty space, for a real planet. The flare warning stays on so the
+    // banner forces the choice in frame.
+    world.fuel = Math.max(0, world.fuel - TUNING.jumpFuelCost);
+    world.jumps = 1;
+    world.ship.x = 2750;
+    world.ship.y = 700;
+    world.ship.vx = 40;
+    world.ship.vy = -12;
+    world.ship.angle = -0.79;
+    world.trail = [{ x: 2520, y: 750 }, { x: 2620, y: 725 }, { x: 2750, y: 700 }];
+    const sable = SITES.find((s) => s.id === 'sable');
+    input.beacon = { x: sable.x, y: sable.y };
+    world.beacon = { x: sable.x, y: sable.y };
     world.flare.timer = 4;
+    world.clock = 310;
+    logLine(world, 'Jumped to Hollow Reach. Fuel −25.');
     return true;
   }
 
@@ -95,7 +96,7 @@ export function stageShot(world, input) {
     // staged clock reads 5:10, not a fresh 6:00 (cold review fix #3).
     world.clock = 310;
     // The log says Thessaly was charted, so the world state must agree or the
-    // HUD counter (WORLDS CHARTED 0/7) contradicts the log in the shot.
+    // HUD counter (WORLDS CHARTED 2/12) contradicts the log in the shot.
     world.charted.thessaly = true;
     world.discoveries = 2;
     // Vessa was charted too: its discovery reveals the comet field, so the
@@ -117,17 +118,20 @@ export function stageShot(world, input) {
     startExpedition(world);
     // One canonical Expedition 1 across all four shots: fresh ship (0/0/0),
     // the true seeded contract deal, and numbers that reconcile (cold review
-    // fixes #2 and #4). Five worlds charted pay 120+140+180+160+220 = 820
-    // CR; the Chart-5 contract pays +180, so 1,000 CR banked this run and
-    // 1,000 total — nothing pre-banked on Expedition 1. The other two
-    // contracts of the deal failed (no ice harvested, no flare sheltered).
-    // The shop therefore shows all three tier-1 buys affordable at 1,000.
-    world.banked = 1000;
+    // fixes #2 and #4). v3: the run crossed into Hollow Reach. Six worlds
+    // charted pay 120+140+180+160+220+260 = 1,080 CR; the Chart-5 contract
+    // pays +180, so 1,260 CR banked this run and 1,260 total — nothing
+    // pre-banked on Expedition 1. The other two contracts of the deal
+    // failed (no ice harvested, no flare sheltered). One jump was made
+    // (gate A to gate B). The shop therefore shows all three tier-1 buys
+    // affordable at 1,260.
+    world.banked = 1260;
     world.unbanked = 0;
-    world.charted = { thessaly: true, ivo: true, kargad: true, vessa: true, merrow: true };
-    world.discoveries = 5;
+    world.charted = { thessaly: true, ivo: true, kargad: true, vessa: true, merrow: true, sable: true };
+    world.discoveries = 6;
+    world.jumps = 1;
     world.contracts = [
-      { id: 'chart-5', short: 'Chart 5 worlds in one expedition', reward: 180, done: true, failed: false },
+      { id: 'chart-5', short: 'Chart 5 worlds', reward: 180, done: true, failed: false },
       { id: 'harvest-60', short: 'Harvest 60 ice from comets', reward: 100, done: false, failed: true },
       { id: 'flare-shelter', short: 'Shelter through a flare', reward: 120, done: false, failed: true },
     ];
@@ -136,18 +140,21 @@ export function stageShot(world, input) {
     // Clock: "Night fell over the Verge" requires 0:00, not 6:00.
     world.clock = 0;
     world.fuel = world.fuelMax;
-    logLine(world, 'Merrow Deep charted. +220 credits unbanked.');
-    logLine(world, 'Merrow Deep: storm bands hide a calm eye the size of a sea.');
-    logLine(world, 'Contract complete: Chart 5 worlds in one expedition. +180 CR.');
+    logLine(world, 'Sable charted. +260 credits unbanked.');
+    logLine(world, 'Sable: ring dust points to a second comet field, south-east.');
+    logLine(world, 'Contract complete: Chart 5 worlds. +180 CR.');
     world.phase = 'end';
     world.endStats = {
       reason: 'Night fell over the Verge.',
-      bankedThisRun: 1000,
-      bankedTotal: 1000,
-      worldsCharted: 5,
-      discoveries: 5,
+      bankedThisRun: 1260,
+      bankedTotal: 1260,
+      worldsCharted: 6,
+      worldsVerge: 5,
+      worldsReach: 1,
+      discoveries: 6,
       contractsDone: 1,
       contractBonus: 180,
+      jumps: 1,
       expedition: 1,
     };
     return true;

@@ -1,6 +1,32 @@
-// Canvas rendering of the Verge: star map, sites, ship, trail, hazards.
-// Flat readable discs (R-31): planets read as places at contact-sheet size.
-import { PALETTE, VIEW_W, VIEW_H, WORLD_W, WORLD_H, SITES, STATION, COMET_FIELD, ASTEROID_BELT, TUNING } from './config.js';
+// Canvas rendering of the Verge and Hollow Reach: star map, sites, ship,
+// trail, hazards. Flat readable discs (R-31): planets read as places at
+// contact-sheet size.
+import { PALETTE, VIEW_W, VIEW_H, WORLD_W, WORLD_H, SECTOR_BOUNDARY, SITES, STATION, COMET_FIELD, ASTEROID_BELT, REACH_COMET_FIELD, REACH_BELT, STAR, REACH_STAR, GATE_A, GATE_B, TUNING } from './config.js';
+
+// A jump gate (v3): an amber ring with two rotating white arcs and a bright
+// core, so the gate reads as a machine, not a planet.
+function drawGate(ctx, x, y, t) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.beginPath();
+  ctx.arc(0, 0, 34, 0, Math.PI * 2);
+  ctx.strokeStyle = 'rgba(245, 185, 66, 0.85)';
+  ctx.lineWidth = 3;
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(0, 0, 26, t, t + Math.PI * 1.2);
+  ctx.strokeStyle = 'rgba(232, 236, 244, 0.7)';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(0, 0, 26, t + Math.PI, t + Math.PI * 2.2);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(0, 0, 8, 0, Math.PI * 2);
+  ctx.fillStyle = PALETTE.star;
+  ctx.fill();
+  ctx.restore();
+}
 
 export function cameraFor(world) {
   const ship = world.ship;
@@ -40,6 +66,17 @@ function drawShip(ctx, world) {
   const s = world.ship;
   ctx.save();
   ctx.translate(s.x, s.y);
+  // Gold glow behind the ship so it reads at contact-sheet size (cold
+  // review fix #1): the ship is a small white triangle in a dark void, and
+  // the glow is what the eye finds first. Render-only; the ship's size
+  // and collision radius are unchanged.
+  const glow = ctx.createRadialGradient(0, 0, 0, 0, 0, 44);
+  glow.addColorStop(0, 'rgba(245, 185, 66, 0.28)');
+  glow.addColorStop(1, 'rgba(245, 185, 66, 0)');
+  ctx.fillStyle = glow;
+  ctx.beginPath();
+  ctx.arc(0, 0, 44, 0, Math.PI * 2);
+  ctx.fill();
   ctx.rotate(s.angle);
   if (s.thrusting) {
     const flicker = 34 + 8 * Math.sin(world.time * 31);
@@ -98,24 +135,45 @@ export function drawWorld(ctx, world) {
   }
   ctx.globalAlpha = 1;
 
-  // The star: one warm amber glow, the single accent light of the sector.
+  // The stars: the warm amber Verge star and the pale white-blue Reach
+  // star, so the two systems read as different skies.
+  for (const [sx, sy, glow] of [
+    [STAR.x, STAR.y, PALETTE.starGlow],
+    [REACH_STAR.x, REACH_STAR.y, 'rgba(207, 228, 255, 0.12)'],
+  ]) {
+    ctx.save();
+    ctx.translate(sx, sy);
+    const sg = ctx.createRadialGradient(0, 0, 0, 0, 0, 220);
+    sg.addColorStop(0, glow);
+    sg.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = sg;
+    ctx.beginPath();
+    ctx.arc(0, 0, 220, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // Region name (v3): a large faint label naming the system the camera is
+  // in, so the second star system reads in the playfield itself without
+  // reading the HUD (cold review fix #1). It sits in the upper-left void,
+  // clear of the top bar, the flare banner, and the log panel.
+  const inReach = cam.x + VIEW_W / 2 > SECTOR_BOUNDARY;
   ctx.save();
-  ctx.translate(1200, 750);
-  const sg = ctx.createRadialGradient(0, 0, 0, 0, 0, 220);
-  sg.addColorStop(0, PALETTE.starGlow);
-  sg.addColorStop(1, 'rgba(0,0,0,0)');
-  ctx.fillStyle = sg;
-  ctx.beginPath();
-  ctx.arc(0, 0, 220, 0, Math.PI * 2);
-  ctx.fill();
+  ctx.globalAlpha = 0.10;
+  ctx.fillStyle = PALETTE.ink;
+  ctx.font = '700 40px system-ui, sans-serif';
+  ctx.textAlign = 'left';
+  ctx.fillText(inReach ? 'HOLLOW REACH' : 'THE VERGE', cam.x + 20, cam.y + 200);
   ctx.restore();
 
-  // Asteroid belt ring.
-  ctx.beginPath();
-  ctx.arc(ASTEROID_BELT.x, ASTEROID_BELT.y, ASTEROID_BELT.radius, 0, Math.PI * 2);
-  ctx.strokeStyle = 'rgba(154, 165, 189, 0.10)';
-  ctx.lineWidth = ASTEROID_BELT.width * 2;
-  ctx.stroke();
+  // Asteroid belt rings (one per system).
+  for (const belt of [ASTEROID_BELT, REACH_BELT]) {
+    ctx.beginPath();
+    ctx.arc(belt.x, belt.y, belt.radius, 0, Math.PI * 2);
+    ctx.strokeStyle = 'rgba(154, 165, 189, 0.10)';
+    ctx.lineWidth = belt.width * 2;
+    ctx.stroke();
+  }
 
   // Comet field, only once Vessa reveals it (a discovery that changes the map).
   if (world.cometFieldRevealed) {
@@ -130,6 +188,53 @@ export function drawWorld(ctx, world) {
     ctx.font = '600 15px system-ui, sans-serif';
     ctx.textAlign = 'center';
     ctx.fillText('COMET FIELD', COMET_FIELD.x, COMET_FIELD.y - COMET_FIELD.radius - 10);
+  }
+
+  // Second comet field, only once Sable reveals it.
+  if (world.reachCometFieldRevealed) {
+    ctx.beginPath();
+    ctx.arc(REACH_COMET_FIELD.x, REACH_COMET_FIELD.y, REACH_COMET_FIELD.radius, 0, Math.PI * 2);
+    ctx.strokeStyle = 'rgba(127, 212, 192, 0.35)';
+    ctx.setLineDash([8, 8]);
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle = '#7fd4c0';
+    ctx.font = '600 15px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('COMET FIELD', REACH_COMET_FIELD.x, REACH_COMET_FIELD.y - REACH_COMET_FIELD.radius - 10);
+  }
+
+  // Jump gates (v3): the dashed amber lane between them, the two rotating
+  // rings, and a label under each so the cover reads as a crossing.
+  ctx.beginPath();
+  ctx.moveTo(GATE_A.x, GATE_A.y);
+  ctx.lineTo(GATE_B.x, GATE_B.y);
+  ctx.strokeStyle = 'rgba(245, 185, 66, 0.4)';
+  ctx.setLineDash([10, 8]);
+  ctx.lineWidth = 2;
+  ctx.stroke();
+  ctx.setLineDash([]);
+  drawGate(ctx, GATE_A.x, GATE_A.y, world.time * 0.8);
+  drawGate(ctx, GATE_B.x, GATE_B.y, -world.time * 0.8);
+  ctx.fillStyle = PALETTE.ink;
+  ctx.font = '600 13px system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('JUMP GATE', GATE_A.x, GATE_A.y + 52);
+  ctx.fillText('JUMP GATE', GATE_B.x, GATE_B.y + 52);
+
+  // Maw lane (v3): once The Maw is charted, a dashed teal lane links it to
+  // gate B — the cheap way home.
+  if (world.mawLane) {
+    const m = SITES.find((s) => s.id === 'maw');
+    ctx.beginPath();
+    ctx.moveTo(m.x, m.y);
+    ctx.lineTo(GATE_B.x, GATE_B.y);
+    ctx.strokeStyle = 'rgba(127, 212, 192, 0.5)';
+    ctx.setLineDash([14, 10]);
+    ctx.lineWidth = 3;
+    ctx.stroke();
+    ctx.setLineDash([]);
   }
 
   // Current lane from The Choir to Hollow Star.
@@ -174,12 +279,35 @@ export function drawWorld(ctx, world) {
   for (const s of SITES) {
     const charted = !!world.charted[s.id];
     drawDisc(ctx, s.x, s.y, s.radius, s.color, s.dark);
-    if (s.kind === 'gas giant') {
+    if (s.kind === 'gas giant' || s.kind === 'ringed giant') {
       ctx.beginPath();
       ctx.ellipse(s.x, s.y, s.radius * 1.25, s.radius * 0.28, -0.3, 0, Math.PI * 2);
       ctx.strokeStyle = 'rgba(232, 236, 244, 0.5)';
       ctx.lineWidth = 3;
       ctx.stroke();
+    }
+    if (s.kind === 'black hole') {
+      // Accretion ring: a bright amber-white ellipse around the dark disc,
+      // so The Maw reads as a place and not a hole in the canvas.
+      ctx.beginPath();
+      ctx.ellipse(s.x, s.y, s.radius * 1.5, s.radius * 0.35, -0.3, 0, Math.PI * 2);
+      ctx.strokeStyle = 'rgba(245, 185, 66, 0.8)';
+      ctx.lineWidth = 3;
+      ctx.stroke();
+    }
+    if (s.kind === 'derelict') {
+      // Broken station: a tilted dashed square outline, dimmer than Lantern
+      // Station's solid square, so the two stations do not read as one.
+      ctx.save();
+      ctx.translate(s.x, s.y);
+      ctx.rotate(0.5);
+      ctx.beginPath();
+      ctx.rect(-s.radius, -s.radius, s.radius * 2, s.radius * 2);
+      ctx.strokeStyle = 'rgba(184, 196, 212, 0.7)';
+      ctx.setLineDash([6, 6]);
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.restore();
     }
     if (s.kind === 'signal anomaly') {
       ctx.beginPath();
@@ -213,11 +341,11 @@ export function drawWorld(ctx, world) {
     ctx.fillText(s.name.toUpperCase(), labelX, nameY);
     if (charted) {
       ctx.fillStyle = PALETTE.ok;
-      ctx.font = '600 13px system-ui, sans-serif';
+      ctx.font = '700 14px system-ui, sans-serif';
       ctx.fillText('CHARTED', labelX, subY);
     } else {
       ctx.fillStyle = PALETTE.star;
-      ctx.font = '600 13px system-ui, sans-serif';
+      ctx.font = '700 14px system-ui, sans-serif';
       ctx.fillText('+' + s.reward + ' CR', labelX, subY);
     }
   }
@@ -254,13 +382,14 @@ export function drawWorld(ctx, world) {
     ctx.stroke();
   }
 
-  // Amber trail behind the ship.
+  // Amber trail behind the ship (thicker and brighter after the cold
+  // review: the trail is what leads the eye to the ship at small size).
   if (world.trail.length > 1) {
     ctx.beginPath();
     ctx.moveTo(world.trail[0].x, world.trail[0].y);
     for (const p of world.trail) ctx.lineTo(p.x, p.y);
-    ctx.strokeStyle = 'rgba(245, 185, 66, 0.45)';
-    ctx.lineWidth = 4;
+    ctx.strokeStyle = 'rgba(245, 185, 66, 0.6)';
+    ctx.lineWidth = 6;
     ctx.stroke();
   }
 
@@ -287,7 +416,7 @@ export function drawWorld(ctx, world) {
       ctx.beginPath();
       ctx.arc(s.x, s.y, r, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * world.scanProgress);
       ctx.strokeStyle = PALETTE.star;
-      ctx.lineWidth = 5;
+      ctx.lineWidth = 7;
       ctx.stroke();
       ctx.beginPath();
       ctx.arc(s.x, s.y, r, 0, Math.PI * 2);
@@ -295,7 +424,7 @@ export function drawWorld(ctx, world) {
       ctx.lineWidth = 2;
       ctx.stroke();
       ctx.fillStyle = PALETTE.star;
-      ctx.font = '700 16px system-ui, sans-serif';
+      ctx.font = '700 18px system-ui, sans-serif';
       ctx.textAlign = 'center';
       ctx.fillText('SCANNING ' + Math.round(world.scanProgress * 100) + '%', s.x, s.y - r - 12);
     }

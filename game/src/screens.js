@@ -4,6 +4,7 @@
 import { PALETTE, VIEW_W, VIEW_H, TUNING, SITES } from './config.js';
 import { CONTRACT_POOL } from './contracts.js';
 import { UPGRADE_TRACKS, TIER_NAMES, nextCost } from './upgrades.js';
+import { sectorOf } from './gates.js';
 
 function fmtClock(seconds) {
   const s = Math.max(0, Math.ceil(seconds));
@@ -75,7 +76,7 @@ export function drawHud(ctx, world) {
   ctx.fillText(fmtClock(world.clock), VIEW_W - 20, 32);
   ctx.fillStyle = PALETTE.dim;
   ctx.font = '600 11px system-ui, sans-serif';
-  ctx.fillText('LIGHT WINDOW  |  EXPEDITION ' + world.expedition, VIEW_W - 20, 52);
+  ctx.fillText('LIGHT WINDOW  |  EXPEDITION ' + world.expedition + ' · ' + (sectorOf(world) === 'reach' ? 'HOLLOW REACH' : 'THE VERGE'), VIEW_W - 20, 52);
 
   // Flare banner.
   if (world.flare.state === 'calm' && world.flare.timer <= TUNING.flareWarnSeconds) {
@@ -101,7 +102,7 @@ export function drawHud(ctx, world) {
   const logY = 240;
   const entries = world.log.slice(-5);
   const wrapped = entries.map((e, i) => ({
-    lines: wrapText(e.text, 46).slice(0, 2),
+    lines: wrapText(e.text, 42).slice(0, 2),
     last: i === entries.length - 1,
   }));
   const totalLines = wrapped.reduce((n, w) => n + w.lines.length, 0);
@@ -115,7 +116,7 @@ export function drawHud(ctx, world) {
   ctx.font = '700 12px system-ui, sans-serif';
   ctx.textAlign = 'left';
   ctx.fillText('DISCOVERY LOG', logX + 12, logY + 22);
-  ctx.font = '13px system-ui, sans-serif';
+  ctx.font = '14px system-ui, sans-serif';
   let logLineY = logY + 46;
   for (const w of wrapped) {
     ctx.fillStyle = w.last ? PALETTE.ink : PALETTE.dim;
@@ -142,7 +143,7 @@ export function drawHud(ctx, world) {
   ctx.font = '700 12px system-ui, sans-serif';
   ctx.textAlign = 'left';
   ctx.fillText('CONTRACTS', logX + 12, conY + 22);
-  ctx.font = '13px system-ui, sans-serif';
+  ctx.font = '14px system-ui, sans-serif';
   world.contracts.forEach((c, i) => {
     const y = conY + 46 + i * 22;
     const rewardText = '+' + c.reward + ' CR';
@@ -221,15 +222,21 @@ export function drawTitle(ctx, world) {
   ctx.fillText('Pilot the survey skiff Kestrel for Lantern Station. Fuel burns on thrust.', VIEW_W / 2, 330);
   ctx.fillText('Far worlds pay more. Dock at the station to bank what you find.', VIEW_W / 2, 356);
   ctx.fillText('Each run posts 3 contracts. Banked credits buy ship upgrades.', VIEW_W / 2, 382);
+  ctx.fillText('A jump gate links the Verge to Hollow Reach. The crossing costs fuel.', VIEW_W / 2, 408);
+  // Breadth line (cold review fix #6): the game's scope — 12 worlds, two
+  // star systems — belongs on the start screen, not only in the outline.
+  ctx.fillStyle = PALETTE.star;
+  ctx.font = '700 18px system-ui, sans-serif';
+  ctx.fillText('12 WORLDS  ·  2 STAR SYSTEMS', VIEW_W / 2, 434);
   ctx.fillStyle = PALETTE.star;
   ctx.font = '700 20px system-ui, sans-serif';
   const pulse = 0.7 + 0.3 * Math.sin(world.time * 3);
   ctx.globalAlpha = pulse;
-  ctx.fillText('CLICK OR PRESS ENTER TO LAUNCH', VIEW_W / 2, 440);
+  ctx.fillText('CLICK OR PRESS ENTER TO LAUNCH', VIEW_W / 2, 466);
   ctx.globalAlpha = 1;
   ctx.fillStyle = PALETTE.dim;
   ctx.font = '400 15px system-ui, sans-serif';
-  ctx.fillText('WASD or arrows: thrust  |  Click: nav beacon  |  Hold Space: scan  |  R: restart  |  M: mute', VIEW_W / 2, 490);
+  ctx.fillText('WASD or arrows: thrust  |  Click: nav beacon  |  Hold Space: scan  |  R: restart  |  M: mute', VIEW_W / 2, 516);
 }
 
 export function drawEnd(ctx, world) {
@@ -247,12 +254,17 @@ export function drawEnd(ctx, world) {
     ['Banked this run', s.bankedThisRun + ' CR'],
     ['Banked total', s.bankedTotal + ' CR'],
     ['Worlds charted', s.worldsCharted + ' / ' + SITES.length],
+    // Split by sector (cold review fix #8): the summary must prove the
+    // second system was actually used, not just counted in a total.
+    ['Worlds charted · The Verge', s.worldsVerge + ' / 7'],
+    ['Worlds charted · Hollow Reach', s.worldsReach + ' / 5'],
     ['Discoveries', String(s.discoveries)],
+    ['Jumps between sectors', String(s.jumps)],
     ['Contracts complete', s.contractsDone + '  (+' + s.contractBonus + ' CR)'],
   ];
   ctx.font = '400 22px system-ui, sans-serif';
   rows.forEach((r, i) => {
-    const y = 296 + i * 40;
+    const y = 284 + i * 32;
     ctx.textAlign = 'right';
     ctx.fillStyle = PALETTE.dim;
     ctx.fillText(r[0], VIEW_W / 2 - 20, y);
