@@ -2,6 +2,8 @@
 // import it for play-tests. All randomness comes from the seeded RNG.
 import { TUNING, SITES, STATION, COMET_FIELD, ASTEROID_BELT, WORLD_W, WORLD_H } from './config.js';
 import { makeRng, range } from './random.js';
+import { dealContracts, checkContracts, failOpenContracts } from './contracts.js';
+import { applyUpgrades } from './upgrades.js';
 
 export function createWorld(seed) {
   const rng = makeRng(seed);
@@ -37,7 +39,7 @@ export function createWorld(seed) {
       alive: true,
     });
   }
-  return {
+  const world = {
     seed,
     time: 0,
     expedition: 1,
@@ -64,7 +66,23 @@ export function createWorld(seed) {
     stars, wisps, asteroids, comets,
     events: [], // {kind} consumed by main.js for sound
     endStats: null,
+    // v2: mission contracts (re-dealt per expedition) and ship upgrades
+    // (persist across expeditions, bought with banked credits).
+    upgrades: { engine: 0, scanner: 0, tank: 0 },
+    contracts: [],
+    contractsDoneThisRun: 0,
+    contractBonusThisRun: 0,
+    dockedBanked: 0, // credits banked by docking this expedition
+    iceHarvested: 0,
+    firstChartId: null,
+    flareSheltered: false,
   };
+  // Effective stats come from the owned upgrade tiers; at tier 0 they equal
+  // TUNING exactly, so v1 play is unchanged.
+  applyUpgrades(world);
+  world.fuel = world.fuelMax;
+  world.hull = world.hullMax;
+  return world;
 }
 
 export function logLine(world, text) {
@@ -80,7 +98,10 @@ export function startExpedition(world) {
   world.ship.vx = 0;
   world.ship.vy = 0;
   world.ship.angle = -0.6;
-  world.fuel = TUNING.fuelMax;
+  // Upgrades persist across expeditions; re-fold them in case a purchase
+  // was made on the summary screen since the last expedition.
+  applyUpgrades(world);
+  world.fuel = world.fuelMax;
   world.hull = TUNING.hullMax;
   world.unbanked = 0;
   world.charted = {};
@@ -93,7 +114,16 @@ export function startExpedition(world) {
   world.currentLane = false;
   world.flareIncoming = false;
   world.log = [];
+  // Fresh contracts for this expedition; the per-run trackers reset with them.
+  world.contracts = dealContracts(world);
+  world.contractsDoneThisRun = 0;
+  world.contractBonusThisRun = 0;
+  world.dockedBanked = 0;
+  world.iceHarvested = 0;
+  world.firstChartId = null;
+  world.flareSheltered = false;
   logLine(world, 'Expedition ' + world.expedition + ': launch from Lantern Station. Chart the Verge.');
+  logLine(world, 'Lantern Station posted 3 contracts.');
 }
 
 function dist(ax, ay, bx, by) {
@@ -137,6 +167,9 @@ function sheltered(world) {
 
 function endExpedition(world, reason) {
   world.phase = 'end';
+  // Whatever contracts are still open when the expedition ends are failed;
+  // a contract is a bet on this run, not a grind across runs.
+  failOpenContracts(world);
   let kept = world.unbanked;
   if (TUNING.nightHalve && !world.docked) kept = Math.floor(world.unbanked / 2);
   world.banked += kept;
@@ -147,6 +180,8 @@ function endExpedition(world, reason) {
     bankedTotal: world.banked,
     worldsCharted: chartedCount,
     discoveries: world.discoveries,
+    contractsDone: world.contractsDoneThisRun,
+    contractBonus: world.contractBonusThisRun,
     expedition: world.expedition,
   };
   world.unbanked = 0;
@@ -171,10 +206,10 @@ export function autopilotSteer(world, tx, ty, dt) {
   while (diff < -Math.PI) diff += Math.PI * 2;
   ship.angle += Math.max(-TUNING.turnRate * dt, Math.min(TUNING.turnRate * dt, diff));
   if (Math.abs(diff) < 0.5 && world.fuel > 0) {
-    ship.vx += Math.cos(ship.angle) * TUNING.thrustAccel * dt;
-    ship.vy += Math.sin(ship.angle) * TUNING.thrustAccel * dt;
+    ship.vx += Math.cos(ship.angle) * world.thrustAccel * dt;
+    ship.vy += Math.sin(ship.angle) * world.thrustAccel * dt;
     ship.thrusting = true;
-    world.fuel = Math.max(0, world.fuel - TUNING.fuelBurnThrust * dt);
+    world.fuel = Math.max(0, world.fuel - world.fuelBurnThrust * dt);
   }
   return true;
 }
@@ -197,7 +232,12 @@ export function stepWorld(world, input, dt) {
     if (fl.timer <= 0) { fl.state = 'flare'; fl.t = TUNING.flareSeconds; world.events.push({ kind: 'flareStart' }); }
   } else if (fl.state === 'flare') {
     fl.t -= dt;
-    if (!sheltered(world) && world.fuel > 0) {
+    // Riding the flare out in a planet shadow completes the shelter contract;
+    // open space drains fuel instead.
+    if (sheltered(world)) {
+      world.flareSheltered = true;
+      checkContracts(world);
+    } else if (world.fuel > 0) {
       world.fuel = Math.max(0, world.fuel - TUNING.flareFuelDrain * dt);
     }
     if (fl.t <= 0) {
@@ -216,16 +256,16 @@ export function stepWorld(world, input, dt) {
     if (input.left) ship.angle -= TUNING.turnRate * dt;
     if (input.right) ship.angle += TUNING.turnRate * dt;
     if (input.up && world.fuel > 0) {
-      ship.vx += Math.cos(ship.angle) * TUNING.thrustAccel * dt;
-      ship.vy += Math.sin(ship.angle) * TUNING.thrustAccel * dt;
+      ship.vx += Math.cos(ship.angle) * world.thrustAccel * dt;
+      ship.vy += Math.sin(ship.angle) * world.thrustAccel * dt;
       ship.thrusting = true;
-      world.fuel = Math.max(0, world.fuel - TUNING.fuelBurnThrust * dt);
+      world.fuel = Math.max(0, world.fuel - world.fuelBurnThrust * dt);
     }
     if (input.down && world.fuel > 0) {
-      ship.vx -= Math.cos(ship.angle) * TUNING.thrustAccel * dt * 0.6;
-      ship.vy -= Math.sin(ship.angle) * TUNING.thrustAccel * dt * 0.6;
+      ship.vx -= Math.cos(ship.angle) * world.thrustAccel * dt * 0.6;
+      ship.vy -= Math.sin(ship.angle) * world.thrustAccel * dt * 0.6;
       ship.thrusting = true;
-      world.fuel = Math.max(0, world.fuel - TUNING.fuelBurnThrust * dt * 0.6);
+      world.fuel = Math.max(0, world.fuel - world.fuelBurnThrust * dt * 0.6);
     }
   } else if (input.beacon) {
     autopilotSteer(world, input.beacon.x, input.beacon.y, dt);
@@ -277,30 +317,34 @@ export function stepWorld(world, input, dt) {
     if (c.y > COMET_FIELD.y + COMET_FIELD.radius + 40) c.vy = -Math.abs(c.vy);
     if (c.alive && dist(ship.x, ship.y, c.x, c.y) < c.r + 14) {
       c.alive = false;
-      world.fuel = Math.min(TUNING.fuelMax, world.fuel + TUNING.cometFuel);
+      world.fuel = Math.min(world.fuelMax, world.fuel + TUNING.cometFuel);
+      world.iceHarvested += TUNING.cometFuel;
       world.events.push({ kind: 'harvest' });
       logLine(world, 'Comet ice harvested. Fuel +' + TUNING.cometFuel + '.');
+      checkContracts(world);
     }
   }
 
   // Scanning.
-  const target = nearestSite(world, TUNING.scanRangeExtra + 120);
+  const target = nearestSite(world, world.scanRangeExtra + 120);
   if (input.scan && target && !world.charted[target.id]) {
     if (world.scanTarget !== target.id) {
       world.scanTarget = target.id;
       world.scanProgress = 0;
       world.events.push({ kind: 'scanStart' });
     }
-    world.scanProgress += dt / TUNING.scanSeconds;
+    world.scanProgress += dt / world.scanSeconds;
     world.fuel = Math.max(0, world.fuel - TUNING.fuelBurnScan * dt);
     if (world.scanProgress >= 1) {
       world.charted[target.id] = true;
       world.unbanked += target.reward;
+      if (!world.firstChartId) world.firstChartId = target.id;
       world.scanTarget = null;
       world.scanProgress = 0;
       world.events.push({ kind: 'charted', site: target });
       logLine(world, target.name + ' charted. +' + target.reward + ' credits unbanked.');
       applyDiscovery(world, target);
+      checkContracts(world);
     }
   } else {
     world.scanTarget = null;
@@ -315,12 +359,14 @@ export function stepWorld(world, input, dt) {
       world.docked = true;
       if (world.unbanked > 0) {
         world.banked += world.unbanked;
+        world.dockedBanked += world.unbanked;
         logLine(world, 'Docked at Lantern Station. Banked ' + world.unbanked + ' credits.');
         world.unbanked = 0;
+        checkContracts(world);
       } else {
         logLine(world, 'Docked at Lantern Station. Tanks refilled.');
       }
-      world.fuel = TUNING.fuelMax;
+      world.fuel = world.fuelMax;
       world.hull = Math.min(TUNING.hullMax, world.hull + 20);
       world.events.push({ kind: 'dock' });
     }

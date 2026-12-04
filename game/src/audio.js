@@ -39,6 +39,13 @@ export function playChartChime(audio) {
   blip(audio, 660, 0.22, 'sine', 0.14);
   setTimeout(() => blip(audio, 990, 0.3, 'sine', 0.12), 90);
 }
+// Contract completion: three-note ascending triangle chime, distinct from
+// the two-note chart chime so a bonus reads differently from a scan.
+export function playContractChime(audio) {
+  blip(audio, 784, 0.2, 'triangle', 0.14);
+  setTimeout(() => blip(audio, 1046, 0.22, 'triangle', 0.12), 90);
+  setTimeout(() => blip(audio, 1318, 0.3, 'triangle', 0.12), 180);
+}
 export function playDockChime(audio) {
   blip(audio, 523, 0.2, 'triangle', 0.14);
   setTimeout(() => blip(audio, 784, 0.34, 'triangle', 0.12), 110);

@@ -3,6 +3,7 @@
 // paint is the screenshot: nothing here is drawn by hand, it is all the game.
 import { createWorld, startExpedition, stepWorld, logLine } from './world.js';
 import { createInput } from './input.js';
+import { applyUpgrades } from './upgrades.js';
 import { SITES, STATION } from './config.js';
 
 function simToSite(world, input, site, maxSteps) {
@@ -46,6 +47,11 @@ export function stageShot(world, input) {
 
   if (shot === 'play') {
     startExpedition(world);
+    // Mid-campaign loadout: one expedition's earnings already bought engine
+    // and scanner tier 1, so the cover shows the persistent upgrade layer
+    // (SHIP line) and the contracts panel together with the route.
+    world.upgrades = { engine: 1, scanner: 1, tank: 0 };
+    applyUpgrades(world);
     const thessaly = SITES.find((s) => s.id === 'thessaly');
     simToSite(world, input, thessaly, 60 * 20);
     // Restage the cover mid-route: fly to a waypoint between Thessaly and
@@ -108,21 +114,38 @@ export function stageShot(world, input) {
 
   if (shot === 'end') {
     startExpedition(world);
+    // Mid-campaign loadout for the summary shop: engine Mk I and tank Mk I
+    // owned, 850 banked, so the shop shows affordable next tiers (engine
+    // Mk II 400, scanner Mk I 200, tank Mk II 300) instead of greyed rows.
+    world.upgrades = { engine: 1, scanner: 0, tank: 1 };
+    applyUpgrades(world);
     // HUD and summary must agree (cold review fix #2): banked total 850,
-    // nothing unbanked, matching endStats below (120 banked this run).
+    // nothing unbanked, matching endStats below (270 banked this run: 120
+    // charting + 150 contract bonus). One contract completed this run
+    // (Chart Kargad + Vessa — both are charted), two failed.
     world.banked = 850;
     world.unbanked = 0;
     world.charted = { thessaly: true, ivo: true, kargad: true, vessa: true, merrow: true };
     world.discoveries = 5;
+    world.contracts = [
+      { id: 'pair-kargad-vessa', short: 'Chart Kargad + Vessa', reward: 150, done: true, failed: false },
+      { id: 'bank-500', short: 'Bank 500 CR this expedition', reward: 120, done: false, failed: true },
+      { id: 'choir-first', short: 'Scan The Choir first', reward: 200, done: false, failed: true },
+    ];
+    world.contractsDoneThisRun = 1;
+    world.contractBonusThisRun = 150;
     logLine(world, 'Merrow Deep charted. +220 credits unbanked.');
     logLine(world, 'Merrow Deep: storm bands hide a calm eye the size of a sea.');
+    logLine(world, 'Contract complete: Chart Kargad + Vessa. +150 CR.');
     world.phase = 'end';
     world.endStats = {
       reason: 'Night fell over the Verge.',
-      bankedThisRun: 120,
+      bankedThisRun: 270,
       bankedTotal: 850,
       worldsCharted: 5,
       discoveries: 5,
+      contractsDone: 1,
+      contractBonus: 150,
       expedition: 1,
     };
     return true;

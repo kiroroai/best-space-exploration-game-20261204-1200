@@ -7,8 +7,9 @@ import { createInput, handleKeyDown, handleKeyUp, clearEdgeFlags } from './input
 import { drawWorld, cameraFor } from './render.js';
 import { drawHud, drawTitle, drawEnd } from './screens.js';
 import { stageShot } from './shots.js';
+import { buyUpgrade } from './upgrades.js';
 import {
-  createAudio, setMuted, playScanPing, playChartChime, playDockChime,
+  createAudio, setMuted, playScanPing, playChartChime, playContractChime, playDockChime,
   playFlareAlarm, playHitThud, playHarvest, playClick, startThrustHum, stopThrustHum,
 } from './audio.js';
 
@@ -30,6 +31,8 @@ function consumeEvents() {
   for (const e of world.events) {
     if (e.kind === 'scanStart') playScanPing(audio);
     else if (e.kind === 'charted') playChartChime(audio);
+    else if (e.kind === 'contract') playContractChime(audio);
+    else if (e.kind === 'buy') playDockChime(audio);
     else if (e.kind === 'dock') playDockChime(audio);
     else if (e.kind === 'flareWarn' || e.kind === 'flareStart') playFlareAlarm(audio);
     else if (e.kind === 'hit') playHitThud(audio);
@@ -51,6 +54,12 @@ window.addEventListener('keydown', (e) => {
   const action = handleKeyDown(input, e.code);
   if (action === 'mute') setMuted(audio, input.muted);
   if (action === 'restart' && world.phase === 'play') startExpedition(world);
+  // Upgrade shop on the expedition summary: keys 1/2/3 buy a tier with
+  // banked credits. Only in the end phase, so the keys never fire in play.
+  if (action === 'buy' && world.phase === 'end') {
+    const tracks = ['engine', 'scanner', 'tank'];
+    buyUpgrade(world, tracks[input.buyPressed - 1]);
+  }
 });
 
 window.addEventListener('keyup', (e) => handleKeyUp(input, e.code));
