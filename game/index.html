@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FARLIGHT SURVEY: chart the Verge</title>
+<style>
+/* Tokens first, then the page. One surface: the canvas fills the window. */
+:root {
+  --space: #070b1a;
+  --ink: #e8ecf4;
+  --amber: #f5b942;
+}
+html, body {
+  margin: 0;
+  padding: 0;
+  overflow-x: clip;
+  background: var(--space);
+  height: 100%;
+}
+body {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 100vh;
+}
+canvas {
+  display: block;
+  width: min(100vw, calc(100vh * 16 / 9));
+  height: min(100vh, calc(100vw * 9 / 16));
+  background: var(--space);
+}
+canvas:focus-visible {
+  outline: 3px solid var(--amber);
+  outline-offset: 2px;
+}
+</style>
+</head>
+<body>
+<canvas id="game" width="1280" height="720" tabindex="0" aria-label="Farlight Survey game canvas. Use WASD to thrust, click to set a nav beacon, hold Space to scan."></canvas>
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>

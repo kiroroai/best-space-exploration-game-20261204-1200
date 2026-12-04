@@ -1,0 +1,189 @@
+// HUD, discovery log, title and expedition-summary screens, all drawn on the
+// same canvas so the game is one surface: a top bar for the resource figures,
+// a right log for discoveries, and full-screen panels for title and summary.
+import { PALETTE, VIEW_W, VIEW_H, TUNING, SITES } from './config.js';
+
+function fmtClock(seconds) {
+  const s = Math.max(0, Math.ceil(seconds));
+  return String(Math.floor(s / 60)) + ':' + String(s % 60).padStart(2, '0');
+}
+
+// Word-wrap a log line at word boundaries, so long discovery lines wrap
+// instead of being cut mid-word with an ellipsis.
+function wrapText(text, maxChars) {
+  const lines = [''];
+  for (const word of text.split(' ')) {
+    const cur = lines[lines.length - 1];
+    const next = cur ? cur + ' ' + word : word;
+    if (next.length <= maxChars) lines[lines.length - 1] = next;
+    else lines.push(word);
+  }
+  return lines;
+}
+
+function bar(ctx, x, y, w, h, frac, color, label, valueText) {
+  ctx.fillStyle = 'rgba(232, 236, 244, 0.14)';
+  ctx.fillRect(x, y, w, h);
+  ctx.fillStyle = color;
+  ctx.fillRect(x, y, w * Math.max(0, Math.min(1, frac)), h);
+  ctx.strokeStyle = PALETTE.panelEdge;
+  ctx.lineWidth = 1;
+  ctx.strokeRect(x, y, w, h);
+  ctx.fillStyle = PALETTE.ink;
+  ctx.font = '600 12px system-ui, sans-serif';
+  ctx.textAlign = 'left';
+  ctx.fillText(label, x, y - 6);
+  ctx.textAlign = 'right';
+  ctx.fillText(valueText, x + w, y - 6);
+}
+
+export function drawHud(ctx, world) {
+  // Top bar.
+  ctx.fillStyle = PALETTE.panel;
+  ctx.fillRect(0, 0, VIEW_W, 64);
+  ctx.fillStyle = PALETTE.panelEdge;
+  ctx.fillRect(0, 64, VIEW_W, 1);
+
+  bar(ctx, 20, 34, 180, 12, world.fuel / TUNING.fuelMax, PALETTE.star, 'FUEL', Math.round(world.fuel) + '');
+  bar(ctx, 220, 34, 180, 12, world.hull / TUNING.hullMax, world.hull < 30 ? PALETTE.danger : PALETTE.ok, 'HULL', Math.round(world.hull) + '');
+
+  ctx.textAlign = 'center';
+  ctx.fillStyle = PALETTE.star;
+  ctx.font = '700 26px system-ui, sans-serif';
+  ctx.fillText((world.banked + world.unbanked) + ' CR', VIEW_W / 2, 32);
+  ctx.fillStyle = PALETTE.dim;
+  ctx.font = '600 11px system-ui, sans-serif';
+  ctx.fillText('BANKED ' + world.banked + '  |  UNBANKED ' + world.unbanked, VIEW_W / 2, 52);
+
+  ctx.textAlign = 'right';
+  ctx.fillStyle = world.clock < 60 ? PALETTE.danger : PALETTE.ink;
+  ctx.font = '700 24px system-ui, sans-serif';
+  ctx.fillText(fmtClock(world.clock), VIEW_W - 20, 32);
+  ctx.fillStyle = PALETTE.dim;
+  ctx.font = '600 11px system-ui, sans-serif';
+  ctx.fillText('LIGHT WINDOW  |  EXPEDITION ' + world.expedition, VIEW_W - 20, 52);
+
+  // Flare banner.
+  if (world.flare.state === 'calm' && world.flare.timer <= TUNING.flareWarnSeconds) {
+    ctx.textAlign = 'center';
+    ctx.fillStyle = PALETTE.danger;
+    ctx.font = '700 18px system-ui, sans-serif';
+    ctx.fillText('SOLAR FLARE IN ' + Math.ceil(world.flare.timer) + 's: SHELTER IN A PLANET SHADOW', VIEW_W / 2, 96);
+  } else if (world.flare.state === 'flare') {
+    ctx.textAlign = 'center';
+    ctx.fillStyle = PALETTE.danger;
+    ctx.font = '700 18px system-ui, sans-serif';
+    ctx.fillText('SOLAR FLARE: OPEN SPACE DRAINS FUEL', VIEW_W / 2, 96);
+  }
+
+  // Discovery log, right side. Entries wrap at word boundaries (at most two
+  // lines each) instead of being cut mid-word: a clipped log line reads as a
+  // rendering bug at contact-sheet size, a wrapped one still reads.
+  const logW = 320;
+  const logX = VIEW_W - logW - 16;
+  const logY = 120;
+  const entries = world.log.slice(-5);
+  const wrapped = entries.map((e, i) => ({
+    lines: wrapText(e.text, 46).slice(0, 2),
+    last: i === entries.length - 1,
+  }));
+  const totalLines = wrapped.reduce((n, w) => n + w.lines.length, 0);
+  const logH = 34 + totalLines * 22 + 12;
+  ctx.fillStyle = PALETTE.panel;
+  ctx.fillRect(logX, logY, logW, logH);
+  ctx.strokeStyle = PALETTE.panelEdge;
+  ctx.lineWidth = 1;
+  ctx.strokeRect(logX, logY, logW, logH);
+  ctx.fillStyle = PALETTE.star;
+  ctx.font = '700 12px system-ui, sans-serif';
+  ctx.textAlign = 'left';
+  ctx.fillText('DISCOVERY LOG', logX + 12, logY + 22);
+  ctx.font = '13px system-ui, sans-serif';
+  let logLineY = logY + 46;
+  for (const w of wrapped) {
+    ctx.fillStyle = w.last ? PALETTE.ink : PALETTE.dim;
+    for (const line of w.lines) {
+      ctx.fillText(line, logX + 12, logLineY);
+      logLineY += 22;
+    }
+  }
+
+  // Chart progress, bottom left.
+  const total = SITES.length;
+  const done = Object.keys(world.charted).length;
+  ctx.textAlign = 'left';
+  ctx.fillStyle = PALETTE.ink;
+  ctx.font = '600 14px system-ui, sans-serif';
+  ctx.fillText('WORLDS CHARTED ' + done + '/' + total, 20, VIEW_H - 44);
+  ctx.fillStyle = PALETTE.dim;
+  ctx.font = '13px system-ui, sans-serif';
+  ctx.fillText('WASD thrust  |  Click: set nav beacon  |  Hold Space: scan  |  Dock at Lantern Station to bank  |  P pause  |  M mute', 20, VIEW_H - 22);
+
+  if (world.docked) {
+    ctx.textAlign = 'center';
+    ctx.fillStyle = PALETTE.ok;
+    ctx.font = '700 16px system-ui, sans-serif';
+    ctx.fillText('DOCKED: CREDITS BANKED, TANKS FULL', VIEW_W / 2, VIEW_H - 44);
+  }
+}
+
+export function drawTitle(ctx, world) {
+  ctx.fillStyle = 'rgba(4, 6, 15, 0.55)';
+  ctx.fillRect(0, 0, VIEW_W, VIEW_H);
+  ctx.textAlign = 'center';
+  ctx.fillStyle = PALETTE.star;
+  ctx.font = '700 64px system-ui, sans-serif';
+  ctx.fillText('FARLIGHT SURVEY', VIEW_W / 2, 250);
+  ctx.fillStyle = PALETTE.ink;
+  ctx.font = '400 22px system-ui, sans-serif';
+  ctx.fillText('Chart the Verge. Scan every world. Make it home before dark.', VIEW_W / 2, 296);
+  ctx.fillStyle = PALETTE.dim;
+  ctx.font = '400 16px system-ui, sans-serif';
+  ctx.fillText('Pilot the survey skiff Kestrel for Lantern Station. Fuel burns on thrust.', VIEW_W / 2, 330);
+  ctx.fillText('Far worlds pay more. Dock at the station to bank what you find.', VIEW_W / 2, 356);
+  ctx.fillStyle = PALETTE.star;
+  ctx.font = '700 20px system-ui, sans-serif';
+  const pulse = 0.7 + 0.3 * Math.sin(world.time * 3);
+  ctx.globalAlpha = pulse;
+  ctx.fillText('CLICK OR PRESS ENTER TO LAUNCH', VIEW_W / 2, 420);
+  ctx.globalAlpha = 1;
+  ctx.fillStyle = PALETTE.dim;
+  ctx.font = '400 15px system-ui, sans-serif';
+  ctx.fillText('WASD or arrows: thrust  |  Click: nav beacon  |  Hold Space: scan  |  R: restart  |  M: mute', VIEW_W / 2, 470);
+}
+
+export function drawEnd(ctx, world) {
+  const s = world.endStats;
+  ctx.fillStyle = 'rgba(4, 6, 15, 0.72)';
+  ctx.fillRect(0, 0, VIEW_W, VIEW_H);
+  ctx.textAlign = 'center';
+  ctx.fillStyle = PALETTE.star;
+  ctx.font = '700 44px system-ui, sans-serif';
+  ctx.fillText('EXPEDITION ' + s.expedition + ' COMPLETE', VIEW_W / 2, 200);
+  ctx.fillStyle = PALETTE.ink;
+  ctx.font = '400 20px system-ui, sans-serif';
+  ctx.fillText(s.reason, VIEW_W / 2, 242);
+  const rows = [
+    ['Banked this run', s.bankedThisRun + ' CR'],
+    ['Banked total', s.bankedTotal + ' CR'],
+    ['Worlds charted', s.worldsCharted + ' / ' + SITES.length],
+    ['Discoveries', String(s.discoveries)],
+  ];
+  ctx.font = '400 22px system-ui, sans-serif';
+  rows.forEach((r, i) => {
+    const y = 300 + i * 44;
+    ctx.textAlign = 'right';
+    ctx.fillStyle = PALETTE.dim;
+    ctx.fillText(r[0], VIEW_W / 2 - 20, y);
+    ctx.textAlign = 'left';
+    ctx.fillStyle = PALETTE.ink;
+    ctx.fillText(r[1], VIEW_W / 2 + 20, y);
+  });
+  ctx.fillStyle = PALETTE.star;
+  ctx.font = '700 20px system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  const pulse = 0.7 + 0.3 * Math.sin(world.time * 3);
+  ctx.globalAlpha = pulse;
+  ctx.fillText('PRESS SPACE OR CLICK FOR EXPEDITION ' + (s.expedition + 1), VIEW_W / 2, 520);
+  ctx.globalAlpha = 1;
+}
